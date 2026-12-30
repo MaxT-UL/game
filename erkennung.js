@@ -8,17 +8,21 @@
 window.Erkennung = (() => {
   const SPEICHER = 'inselspiel-erkennung';
   const API = 'https://my-api.plantnet.org/v2';
-  let cfg = { dienst: 'aus', key: '', projekt: 'weurope', server: '' };
+  // Zentral hinterlegt (config.js auf dem eigenen Webspace): gilt für alle, niemand muss etwas eintragen
+  const zentral = (window.INSEL_CONFIG && window.INSEL_CONFIG.plantnet) || {};
+  const zentralAktiv = !!(zentral.key || zentral.server);
+  let cfg = { dienst: zentralAktiv ? 'plantnet' : 'aus', key: '', projekt: zentral.projekt || 'weurope', server: zentral.server || '' };
   try { Object.assign(cfg, JSON.parse(localStorage.getItem(SPEICHER) || '{}')); } catch (e) { /* kein Speicher */ }
+  const schluessel = () => cfg.key || zentral.key || '';
 
   const speichere = neu => { Object.assign(cfg, neu); try { localStorage.setItem(SPEICHER, JSON.stringify(cfg)); } catch (e) { /* kein Speicher */ } };
-  const aktiv = () => cfg.dienst === 'plantnet' && (!!cfg.key || !!cfg.server);
+  const aktiv = () => cfg.dienst === 'plantnet' && (!!schluessel() || !!cfg.server);
   // Läuft das Spiel auf claude.ai? Dort blockiert der Browser Verbindungen zu fremden Servern.
   const aufClaude = () => /claude\.ai$|claudeusercontent\.com$|claude\.site$/.test(location.hostname);
   const url = (pfad, params = {}) => {
     const basis = cfg.server ? cfg.server.replace(/\/$/, '') : API;
     const q = new URLSearchParams({ lang: 'de', ...params });
-    if (!cfg.server) q.set('api-key', cfg.key);
+    if (!cfg.server) q.set('api-key', schluessel());
     return `${basis}${pfad}?${q}`;
   };
 
@@ -64,12 +68,12 @@ window.Erkennung = (() => {
 
   // Verbindung prüfen, ohne vom Tageskontingent etwas zu verbrauchen (die Projektliste zählt nicht)
   async function teste() {
-    if (!cfg.key && !cfg.server) return { ok: false, text: 'Trag zuerst deinen API-Schlüssel ein.' };
+    if (!schluessel() && !cfg.server) return { ok: false, text: 'Trag zuerst deinen API-Schlüssel ein.' };
     let r;
     try { r = await fetch(url('/projects')); } catch (e) { return fehler(0); }
     if (!r.ok) return fehler(r.status);
     return { ok: true, text: 'Verbindung klappt: Pl@ntNet antwortet.' };
   }
 
-  return { get cfg() { return { ...cfg }; }, speichere, aktiv, aufClaude, bestimme, teste };
+  return { get cfg() { return { ...cfg }; }, zentral: zentralAktiv, speichere, aktiv, aufClaude, bestimme, teste };
 })();

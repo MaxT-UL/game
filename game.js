@@ -399,19 +399,48 @@ function checkGoals() {
 }
 // neues Kapitel erzählen, sobald nichts anderes offen ist
 function storyTick(dt) {
-  if (S.storySeen || !chapter()) return;
+  if (S.storySeen || !chapter() || (window.Intro && Intro.running)) return;
   if ((storyWait -= dt) > 0 || !$('modal').hidden) return;
   storyDialog();
 }
+// Erzählung in zwei Schritten: erst kommen Fietes Sätze nacheinander (wie getippt), dann wird der Auftrag allein vorgestellt
+let storyUI = null, typer = 0;
 function storyDialog() {
   const c = chapter(); if (!c) return;
   S.storySeen = true; save();
-  modal(`<div class="story"><img class="avatar big" src="${avatar(null)}" alt=""><div class="bubbles"><b class="who">${HERO}</b>${c.lines.map(l => `<p class="bubble">${l}</p>`).join('')}</div></div>
-    <div class="task"><small>Auftrag ${S.story + 1} von ${STORY.length}</small><b>${c.task}</b><p>${c.hint}</p></div>
-    <div class="acts"><button class="primary" data-act="mclose">Los geht’s!</button></div>
-    ${S.story === 0 ? '<p class="sub">Tipp: Ziehen verschiebt die Insel, zwei Finger oder das Mausrad zoomen. Tippst du Fiete an, kannst du selbst über die Insel laufen.</p>' : ''}`);
+  storyUI = { n: 1, step: 'lines' }; storyRender();
   if (cast) cast.say = { text: c.lines[0].split(/(?<=[.!?…])\s/)[0], t: 5 };
 }
+// Art, nach der ein Auftrag fragt (fürs Bild in der Auftragskarte)
+const taskSpecies = c => { const m = expand(c.check).split(',').map(x => x.split(':')).find(([k]) => k === 'unlock' || k === 'planted'); return m && SP[m[1]]; };
+function storyRender() {
+  const c = chapter(), u = storyUI; if (!c || !u) return;
+  clearInterval(typer);
+  if (u.step === 'lines') {
+    const last = u.n >= c.lines.length;
+    modal(`<div class="story"><img class="avatar big" src="${avatar(null)}" alt=""><div class="bubbles"><b class="who">${HERO}</b>${c.lines.slice(0, u.n).map((l, i) => `<p class="bubble${i === u.n - 1 ? ' new' : ''}">${i === u.n - 1 ? '' : l}</p>`).join('')}</div></div>
+      <div class="acts end"><span class="sub">${u.n} / ${c.lines.length}</span><button class="primary" data-act="story-next">${last ? 'Zum Auftrag ›' : 'Weiter ›'}</button></div>`);
+    // der neueste Satz erscheint Buchstabe für Buchstabe
+    const el = $('mcard').querySelector('.bubble.new'), text = c.lines[u.n - 1]; let i = 0;
+    u.typing = true;
+    typer = setInterval(() => { i += 2; el.textContent = text.slice(0, i); if (i >= text.length) { clearInterval(typer); u.typing = false; } }, 28);
+    u.full = () => { clearInterval(typer); el.textContent = text; u.typing = false; };
+    return;
+  }
+  const sp = taskSpecies(c), first = S.story === 0;
+  modal(`<div class="taskcard">${sp ? `<img class="tthumb" src="${thumb(sp)}" alt="">` : `<img class="avatar big" src="${avatar(null)}" alt="">`}
+    <small>${first ? 'Dein erster Auftrag' : `Auftrag ${S.story + 1} von ${STORY.length}`}</small>
+    <h2>${c.task}</h2><p>${c.hint}</p></div>
+    <div class="acts end"><button data-act="story-back">‹ Nochmal hören</button><button class="primary" data-act="story-go">Los geht’s!</button></div>
+    ${first ? '<p class="sub">Tipp: Ziehen verschiebt die Insel, zwei Finger oder das Mausrad zoomen. Tippst du Fiete an, kannst du selbst über die Insel laufen.</p>' : ''}`);
+}
+function storyNext() {
+  const c = chapter(), u = storyUI; if (!c || !u) return;
+  if (u.typing) return u.full();   // erst den Satz fertig zeigen
+  if (u.n < c.lines.length) u.n++; else u.step = 'task';
+  storyRender();
+}
+
 // Porträt einer Figur (null = Fiete), einmal gezeichnet
 const avatars = {};
 function avatar(p) {
@@ -1736,7 +1765,13 @@ function renderHUD() {
   const wk = woodKinds();
   const items = [['holz', woodTotal(), wk ? ` · ${wk} ${wk > 1 ? 'Arten' : 'Art'}` : ''], ...Object.keys(D.res).filter(k => k !== 'holz').map(k => [k, S.inv[k], ''])];
   const woodTip = Object.keys(S.holz).filter(i => S.holz[i] > 0).map(i => `${fmt(S.holz[i])} ${resName('holz:' + i)}`).join(', ');
-  $('res').innerHTML = items.map(([k, v, x]) => `<span class="r"${k === 'holz' && woodTip ? ` title="${woodTip}"` : ''}><i style="background:${D.res[k].c}"></i>${D.res[k].n} <b>${fmt(v || 0)}</b>${x}</span>`).join('');
+  // Ressourcenleiste: eingeklappt nur Vorräte, die du hast (und immer Nahrung und Samen), klein ohne Namen; ausgeklappt alles
+  const shown = resOpen ? items : items.filter(([k, v]) => v > 0 || k === 'nahrung' || k === 'samen');
+  const rh = shown.map(([k, v, x]) => { const tip = (k === 'holz' && woodTip ? woodTip : D.res[k].n).replace(/"/g, '&quot;');
+    return `<span class="r" title="${tip}" aria-label="${D.res[k].n}: ${fmt(v || 0)}"><i style="background:${D.res[k].c}"></i><span class="rn">${D.res[k].n} </span><b>${fmt(v || 0)}</b>${resOpen ? x : ''}</span>`; }).join('')
+    + `<button class="rtog" data-act="res-toggle" aria-expanded="${resOpen}">${resOpen ? 'Weniger ▴' : `Alle ${items.length} ▾`}</button>`;
+  $('res').classList.toggle('mini', !resOpen);
+  if ($('res').dataset.h !== rh) { $('res').innerHTML = rh; $('res').dataset.h = rh; }
   const md = mood(), mc = md === null ? '' : md >= 0.65 ? 'var(--green)' : md >= 0.4 ? '#e0a83a' : '#d0533a';
   const dk = darkness();
   $('meta').innerHTML = `${season()} · <span class="clock" title="Jahr ${gameDate().year}. Ein Spieltag dauert 2 Stunden, ein Spieljahr etwa einen Monat.">${dk > 0.5 ? '☾' : '☀'} ${dateText()}, ${clockText()}</span> · ${D.weather[S.wx.k].n} · ${S.pop.n} Siedler` +
@@ -1746,6 +1781,7 @@ function renderHUD() {
   const gh = g ? `<img class="avatar" src="${avatar(null)}" alt=""><div><small>Auftrag ${S.story + 1} von ${STORY.length} · ${HERO}</small><b>${g.task}</b><span>${g.hint}</span><em>Antippen: ${HERO} erzählt</em></div>`
     : `<img class="avatar" src="${avatar(null)}" alt=""><div><small>Alle Aufträge geschafft</small><b>Die Inselstadt lebt.</b><span>Pflanze weiter, erfülle die Wünsche der Siedler und entdecke neue Arten.</span></div>`;
   if ($('goal').dataset.h !== gh) { $('goal').innerHTML = gh; $('goal').dataset.h = gh; }
+  $('goal').hidden = !!storyUI || !!(window.Intro && Intro.running) || (S.story === 0 && !S.storySeen);   // Auftrag erst zeigen, wenn Fiete ihn vorgestellt hat
   document.querySelectorAll('#bar [data-sheet]').forEach(b => b.classList.toggle('on', b.dataset.sheet === sheet));
 }
 
@@ -1754,15 +1790,17 @@ let pnStatus = '';
 function pnHTML() {
   const c = Erkennung.cfg;
   return `<h3>Pflanzenerkennung mit Pl@ntNet</h3>
-    <p class="sub">Mit einem kostenlosen Pl@ntNet-Konto bestimmt das Spiel die Fotos wirklich (bis 500 Fotos am Tag). Der Schlüssel wird nur in diesem Browser gespeichert, nicht im Spielstand.</p>
+    <p class="sub">Mit einem kostenlosen Pl@ntNet-Konto bestimmt das Spiel die Fotos wirklich (bis 500 Fotos am Tag). Ein hier eingetragener Schlüssel wird nur in diesem Browser gespeichert. Für alle zusammen hinterlegst du ihn in der Datei config.js auf deinem Webspace.</p>
     <label class="field"><input type="checkbox" id="pn-on" ${c.dienst === 'plantnet' ? 'checked' : ''}> Pl@ntNet zum Bestimmen benutzen</label>
-    <label class="field">API-Schlüssel<input type="password" id="pn-key" autocomplete="off" spellcheck="false" value="${(c.key || '').replace(/"/g, '&quot;')}" placeholder="aus my.plantnet.org"></label>
+    ${Erkennung.zentral ? '<p class="ok-line">Der Zugang ist zentral hinterlegt. Hier musst du nichts eintragen.</p>' : ''}
+    <label class="field">${Erkennung.zentral ? 'Eigener API-Schlüssel (nur falls du einen anderen nutzen willst)' : 'API-Schlüssel'}<input type="password" id="pn-key" autocomplete="off" spellcheck="false" value="${(c.key || '').replace(/"/g, '&quot;')}" placeholder="aus my.plantnet.org"></label>
     <label class="field">Pflanzenliste<select id="pn-proj"><option value="weurope" ${c.projekt === 'weurope' ? 'selected' : ''}>Westeuropa (genauer für uns)</option><option value="all" ${c.projekt === 'all' ? 'selected' : ''}>Alle Arten weltweit</option></select></label>
     <div class="acts"><button class="primary" data-act="pn-save">Speichern</button><button data-act="pn-test">Verbindung testen</button></div>
     ${pnStatus ? `<p class="${/klappt|Gespeichert/.test(pnStatus) ? 'ok-line' : 'warn'}">${pnStatus}</p>` : ''}
     <p class="sub">Diese Adresse muss in deinem Pl@ntNet-Konto unter „Authorized domains“ freigegeben sein: <code>${location.origin}</code></p>
     ${Erkennung.aufClaude() ? '<p class="warn">Hier auf claude.ai blockiert der Browser Verbindungen zu Pl@ntNet. Die echte Erkennung läuft, sobald das Spiel auf eigenem Webspace liegt. Bis dahin erscheint beim Scannen die Auswahlliste.</p>' : ''}`;
 }
+let resOpen = false; try { resOpen = localStorage.getItem('inselspiel-res-open') === '1'; } catch (e) { /* kein Speicher */ }
 const mins = m => { const n = Math.max(1, Math.ceil(m)); if (n >= 90) { const h = Math.round(n / 30) / 2; return String(h).replace('.', ',') + ' Stunden'; } return n + (n === 1 ? ' Minute' : ' Minuten'); };
 // Werft: Bauabschnitte der Schaluppe mit Material und Fortschritt
 function werftHTML() {
@@ -1932,6 +1970,7 @@ const SHEETS = {
     return `<h2>Optionen</h2><p class="sub">Prototyp-Werkzeuge zum Testen der Kernschleife. Spielwerte stehen in <code>data.js</code>.</p>
       <h3>Tempo</h3><div class="acts">${[1, 5, 20].map(v => `<button data-act="speed" data-v="${v}" class="${S.speed === v ? 'primary' : ''}">×${v}</button>`).join('')}</div>
       ${pnHTML()}
+      <h3>Einführung</h3><div class="acts"><button data-act="intro">Einführungsfilm ansehen</button></div>
       <h3>Tageszeit und Jahr</h3><p class="sub">${dateText()}, Jahr ${gameDate().year}, ${clockText()} Uhr (${season()}). Ein Spieltag dauert 2 Stunden, ein Spieljahr etwa einen echten Monat, jede Jahreszeit gut eine Woche. Was du draußen scannen kannst, richtet sich weiter nach der echten Natur. Zum Ausprobieren springen:</p>
       <div class="acts">${[['Morgen', 6], ['Mittag', 12], ['Abend', 19.5], ['Nacht', 23.5]].map(([n, h]) => `<button data-act="clock" data-v="${h}">${n}</button>`).join('')}</div>
       <div class="acts">${[['Frühling', 59], ['Sommer', 151], ['Herbst', 243], ['Winter', 334]].map(([n, d]) => `<button data-act="season" data-v="${d}">${n}</button>`).join('')}</div>
@@ -2207,7 +2246,7 @@ document.addEventListener('click', e => {
     case 'clock': { const t = +b.dataset.v * HOURSEC; if (t < S.clock) S.day++; S.clock = t; for (const w of walkers) if (w.st === 'inside') w.wait = Math.min(w.wait, 0.5); renderHUD(); renderSheet(true); break; }
     case 'reset':
       if (!confirmReset) { confirmReset = true; renderSheet(true); }
-      else { S = newState(); confirmReset = false; sel = -1; walkers = []; cast = null; fx = []; claims.clear(); homesSig = ''; navVer++; stage = []; buildTerrain(); setMode(null); closeSheet(); save(); toast('Neues Spiel gestartet.'); }
+      else { S = newState(); confirmReset = false; sel = -1; walkers = []; cast = null; fx = []; claims.clear(); homesSig = ''; navVer++; stage = []; buildTerrain(); setMode(null); closeSheet(); save(); playIntro(); }
       break;
     case 'mode-cancel': setMode(null); break;
     case 'scan-nophoto': scanUI = { ...(scanUI || {}), step: 'pick' }; scanRender(); break;
@@ -2221,12 +2260,19 @@ document.addEventListener('click', e => {
     }
     case 'scan-again': if (scanUI.img) URL.revokeObjectURL(scanUI.img); scanUI = { step: 'photo' }; scanRender(); break;
     case 'mclose': closeModal(); break;
+    case 'res-toggle': resOpen = !resOpen; try { localStorage.setItem('inselspiel-res-open', resOpen ? '1' : '0'); } catch (e) { /* kein Speicher */ } break;
+    case 'story-next': storyNext(); break;
+    case 'story-back': storyUI = { n: 1, step: 'lines' }; storyRender(); break;
+    case 'story-go': clearInterval(typer); storyUI = null; closeModal(); break;
+    case 'intro': S.storySeen = false; S.story === 0 ? playIntro() : (closeSheet(), Intro.play(() => {})); break;
     case 'herb-tab': herbTab = id; herbarium(); $('mcard').scrollTop = 0; break;
     case 'plant-mode': closeModal(); closeSheet(); sel = -1; setMode({ type: 'plant', id }); break;
   }
   renderHUD();
 });
 $('goal').onclick = () => { if (chapter()) storyDialog(); };
+// Einführungsfilm beim allerersten Start (und auf Wunsch unter „Optionen“)
+function playIntro() { closeModal(); closeSheet(); Intro.play(() => { S.introSeen = true; save(); storyWait = 0.4; }); }
 $('b-scan').onclick = () => { setMode(null); scanUI = { step: 'photo' }; scanRender(); };
 $('b-herb').onclick = () => herbarium();
 document.querySelectorAll('#bar [data-sheet]').forEach(b => b.onclick = () => {
@@ -2240,7 +2286,7 @@ document.addEventListener('change', e => {
   const f = e.target.files && e.target.files[0];
   if (f) { scanUI = { step: Erkennung.aktiv() ? 'organ' : 'pick', img: URL.createObjectURL(f), file: f }; scanRender(); }
 });
-$('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+$('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); else if (storyUI && storyUI.step === 'lines' && e.target.closest('.story')) storyNext(); });
 $('sheet').addEventListener('pointerdown', () => { ptrDown = true; });
 addEventListener('pointerup', () => setTimeout(() => { ptrDown = false; }, 120));
 addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('modal').hidden) closeModal(); else if (mode) setMode(null); else if (sheet || !walk.on) { closeSheet(); sel = -1; } else setWalk(false); } });
@@ -2327,6 +2373,7 @@ function start(data) {
   setupWorld(); renderHUD(); resize(); bioC = bio(); renderHUD();
   stage = S.tiles.map(soilOf); buildTerrain(); pumpTerrain(0);
   if (S.storySeen || S.story) toast('Selbst laufen: Pfeiltasten/WASD, „Laufen“ oder Fiete antippen.');
+  else if (!S.introSeen && !Object.keys(S.unlocked).length) playIntro();
   window.claude?.hot?.snapshot?.(() => S);
   requestAnimationFrame(loop);
 }
