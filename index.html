@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Inselspiel Prototyp</title>
+<meta name="claude:search" content="Spielbarer Prototyp eines Aufbauspiels: Eine gestrandete Figur macht eine kahle Insel bewohnbar, nur mit Pflanzen, die man draußen fotografiert. Man scannt Pflanzen (simulierte Erkennung), sammelt sie im Herbarium, baut sie auf einer isometrischen Insel an, verbessert den Boden, baut Hütten und versorgt Siedler. Siedlungsspiel trifft Naturbeobachtung.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="island" tabindex="0" aria-label="Die Insel. Tippe auf ein Feld, um es auszuwählen."></canvas>
+
+<div id="top">
+  <header id="hud">
+    <div class="brand"><h1>Inselspiel</h1><span id="meta"></span><button id="b-opts" class="ghost">Optionen</button></div>
+    <div id="res"></div>
+  </header>
+  <aside id="goal" aria-live="polite"></aside>
+</div>
+
+<div id="zoom">
+  <button id="z-in" aria-label="Hineinzoomen">+</button>
+  <button id="z-out" aria-label="Herauszoomen">−</button>
+  <button id="z-fit" aria-label="Ganze Insel zeigen">Insel</button>
+  <button id="z-walk" aria-label="Selbst über die Insel laufen (Taste L)">Laufen</button>
+</div>
+<button id="act" hidden></button>
+<div id="toasts" aria-live="polite"></div>
+<div id="talks" aria-live="polite"></div>
+<div id="modebar" hidden></div>
+<section id="sheet" hidden></section>
+
+<nav id="bar">
+  <button id="b-scan" class="primary">Pflanze scannen</button>
+  <button id="b-herb">Herbarium</button>
+  <button data-sheet="build">Bauen</button>
+  <button data-sheet="pop">Siedler</button>
+  <button data-sheet="bio">Natur</button>
+</nav>
+
+<div id="modal" hidden><div class="card" id="mcard" role="dialog" aria-modal="true"></div></div>
+
+<script src="data.js"></script>
+<script src="art.js"></script>
+<script src="erkennung.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
